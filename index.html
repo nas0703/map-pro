@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MindFlow — Visual Mind Mapping</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e0f13;
+    --surface: #16181f;
+    --surface2: #1e2029;
+    --border: rgba(255,255,255,0.07);
+    --text: #e8e9f0;
+    --text-muted: #6b6e7e;
+    --accent: #7c6af7;
+    --accent2: #f76a8a;
+    --accent3: #6af7c8;
+    --glow: rgba(124,106,247,0.25);
+    --panel-w: 260px;
+
+    --c0: #7c6af7; /* root */
+    --c1: #f76a8a;
+    --c2: #6af7c8;
+    --c3: #f7c36a;
+    --c4: #6ab4f7;
+    --c5: #f76af0;
+    --c6: #a8f76a;
+    --c7: #f7906a;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+  }
+
+  /* ── CANVAS ── */
+  #canvas {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 80% 60% at 60% 40%, rgba(124,106,247,0.06) 0%, transparent 70%),
+      radial-gradient(ellipse 50% 40% at 20% 80%, rgba(247,106,138,0.04) 0%, transparent 60%),
+      var(--bg);
+  }
+
+  #canvas::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.018) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.018) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+
+  svg#map { width: 100%; height: 100%; }
+
+  /* ── LINKS ── */
+  .link {
+    fill: none;
+    stroke-width: 2;
+    opacity: 0.5;
+    transition: opacity 0.2s;
+  }
+  .link:hover { opacity: 1; }
+
+  /* ── NODES ── */
+  .node { cursor: pointer; }
+  .node-bg {
+    rx: 12;
+    ry: 12;
+    filter: url(#shadow);
+    transition: all 0.15s;
+  }
+  .node.selected .node-bg {
+    filter: url(#shadow-selected);
+    stroke-width: 2.5;
+  }
+  .node-label {
+    font-family: 'DM Sans', sans-serif;
+    font-weight: 500;
+    pointer-events: none;
+    dominant-baseline: middle;
+    text-anchor: middle;
+    fill: #fff;
+  }
+  .node.root .node-label {
+    font-family: 'DM Serif Display', serif;
+    font-size: 15px;
+    font-weight: 400;
+  }
+  .node.depth-1 .node-label { font-size: 13px; }
+  .node.depth-2 .node-label { font-size: 12px; }
+  .node.depth-3 .node-label { font-size: 11px; }
+
+  .collapse-btn {
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .node:hover .collapse-btn { opacity: 1; }
+
+  /* ── TOOLBAR (top center) ── */
+  #toolbar {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 6px 10px;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 4px 24px rgba(0,0,0,0.4);
+    z-index: 100;
+  }
+
+  .toolbar-sep {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+
+  .tb-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 9px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .tb-btn:hover { background: var(--surface2); color: var(--text); }
+  .tb-btn.primary {
+    background: var(--accent);
+    color: #fff;
+  }
+  .tb-btn.primary:hover { background: #6a59e8; }
+  .tb-btn.danger:hover { background: rgba(247,106,138,0.15); color: var(--accent2); }
+  .tb-btn.disabled { opacity: 0.3; pointer-events: none; }
+
+  .tb-btn svg { flex-shrink: 0; }
+
+  /* ── SIDE PANEL ── */
+  #side-panel {
+    position: absolute;
+    right: 0; top: 0; bottom: 0;
+    width: var(--panel-w);
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    padding: 24px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    z-index: 50;
+    transform: translateX(100%);
+    transition: transform 0.3s cubic-bezier(.4,0,.2,1);
+  }
+  #side-panel.open { transform: translateX(0); }
+
+  .panel-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: 18px;
+    color: var(--text);
+  }
+
+  .panel-field label {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 7px;
+  }
+
+  .panel-field input, .panel-field textarea {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 12px;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    resize: none;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .panel-field input:focus, .panel-field textarea:focus {
+    border-color: var(--accent);
+  }
+
+  .color-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+  }
+  .color-swatch {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  .color-swatch:hover { transform: scale(1.15); }
+  .color-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,0.3); }
+
+  .panel-btn {
+    width: 100%;
+    padding: 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+  }
+  .panel-btn:hover { background: var(--accent); border-color: var(--accent); }
+  .panel-btn.del:hover { background: rgba(247,106,138,0.15); border-color: var(--accent2); color: var(--accent2); }
+
+  /* ── BOTTOM STATUS ── */
+  #statusbar {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 6px 16px;
+    font-size: 12px;
+    color: var(--text-muted);
+    z-index: 100;
+    display: flex;
+    gap: 16px;
+    align-items: center;
+  }
+  #statusbar span b { color: var(--text); font-weight: 600; }
+
+  /* ── ZOOM CONTROLS ── */
+  #zoom-controls {
+    position: absolute;
+    bottom: 60px;
+    right: 280px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    z-index: 100;
+    transition: right 0.3s cubic-bezier(.4,0,.2,1);
+  }
+  #zoom-controls.panel-open { right: calc(var(--panel-w) + 14px); }
+
+  .z-btn {
+    width: 34px; height: 34px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+  }
+  .z-btn:hover { background: var(--surface2); }
+
+  /* ── CONTEXT MENU ── */
+  #ctx-menu {
+    position: absolute;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 5px;
+    z-index: 200;
+    display: none;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    min-width: 170px;
+  }
+  .ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 12px;
+    border-radius: 7px;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--text);
+    transition: background 0.12s;
+  }
+  .ctx-item:hover { background: var(--surface2); }
+  .ctx-item.danger { color: var(--accent2); }
+  .ctx-item.danger:hover { background: rgba(247,106,138,0.1); }
+  .ctx-sep { height: 1px; background: var(--border); margin: 4px 0; }
+
+  /* ── LOGO ── */
+  #logo {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    font-family: 'DM Serif Display', serif;
+    font-size: 20px;
+    color: var(--text);
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #logo span { color: var(--accent); }
+
+  /* ── TOAST ── */
+  #toast {
+    position: absolute;
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 18px;
+    font-size: 13px;
+    color: var(--text);
+    opacity: 0;
+    transition: all 0.25s;
+    pointer-events: none;
+    z-index: 300;
+    white-space: nowrap;
+  }
+  #toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* ── INLINE EDIT ── */
+  #inline-edit {
+    position: absolute;
+    display: none;
+    z-index: 150;
+  }
+  #inline-edit input {
+    background: var(--surface);
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    padding: 6px 12px;
+    color: #fff;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    outline: none;
+    text-align: center;
+    min-width: 120px;
+  }
+</style>
+</head>
+<body>
+
+<div id="logo">Mind<span>Flow</span></div>
+
+<!-- Toolbar -->
+<div id="toolbar">
+  <button class="tb-btn primary" id="btn-add-child" onclick="addChildToSelected()">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="6" stroke="currentColor" stroke-width="1.5"/><path d="M7 4v6M4 7h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    Add Child
+  </button>
+  <button class="tb-btn" onclick="addSiblingToSelected()">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7h10M9 4l3 3-3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Add Sibling
+  </button>
+  <div class="toolbar-sep"></div>
+  <button class="tb-btn" onclick="undo()" id="btn-undo" title="Undo (Ctrl+Z)">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 5h6a4 4 0 0 1 0 8H5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 5L5 2M2 5l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Undo
+  </button>
+  <button class="tb-btn" onclick="redo()" id="btn-redo" title="Redo (Ctrl+Y)">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M12 5H6a4 4 0 0 0 0 8h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 5L9 2M12 5l-3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Redo
+  </button>
+  <div class="toolbar-sep"></div>
+  <button class="tb-btn" onclick="fitView()" title="Fit to view">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1.5" y="1.5" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M4.5 7h5M7 4.5v5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    Fit
+  </button>
+  <button class="tb-btn" onclick="exportSVG()">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 9v3h10V9M7 1v8M4 6l3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Export SVG
+  </button>
+  <button class="tb-btn" onclick="exportJSON()">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 9v3h10V9M7 1v8M4 6l3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Export JSON
+  </button>
+  <button class="tb-btn danger" onclick="deleteSelected()" id="btn-delete">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 4h10M5 4V2h4v2M11 4l-.8 8H3.8L3 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Delete
+  </button>
+</div>
+
+<!-- Side Panel -->
+<div id="side-panel">
+  <div class="panel-title">Node Properties</div>
+  <div class="panel-field">
+    <label>Label</label>
+    <input type="text" id="prop-label" placeholder="Node label..." oninput="updateSelectedLabel(this.value)">
+  </div>
+  <div class="panel-field">
+    <label>Note</label>
+    <textarea id="prop-note" rows="4" placeholder="Add a note..." oninput="updateSelectedNote(this.value)"></textarea>
+  </div>
+  <div class="panel-field">
+    <label>Color</label>
+    <div class="color-grid" id="color-grid"></div>
+  </div>
+  <div style="margin-top:auto; display:flex; flex-direction:column; gap:8px;">
+    <button class="panel-btn" onclick="addChildToSelected()">
+      <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><circle cx="6.5" cy="6.5" r="5.5" stroke="currentColor" stroke-width="1.4"/><path d="M6.5 4v5M4 6.5h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      Add Child Node
+    </button>
+    <button class="panel-btn del" onclick="deleteSelected()">
+      <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M2 3.5h9M4.5 3.5V2h4v1.5M10 3.5l-.7 7H3.7L3 3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Delete Node
+    </button>
+  </div>
+</div>
+
+<!-- Zoom Controls -->
+<div id="zoom-controls">
+  <button class="z-btn" onclick="zoomIn()">+</button>
+  <button class="z-btn" onclick="zoomOut()">−</button>
+  <button class="z-btn" onclick="resetZoom()" title="Reset zoom" style="font-size:10px;">⟳</button>
+</div>
+
+<!-- Status Bar -->
+<div id="statusbar">
+  <span><b id="stat-nodes">1</b> nodes</span>
+  <span><b id="stat-depth">0</b> levels</span>
+  <span id="stat-selected" style="opacity:0.5">Nothing selected</span>
+</div>
+
+<!-- Canvas -->
+<div id="canvas">
+  <svg id="map">
+    <defs>
+      <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="rgba(0,0,0,0.5)"/>
+      </filter>
+      <filter id="shadow-selected" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="0" stdDeviation="8" flood-color="rgba(124,106,247,0.6)"/>
+      </filter>
+    </defs>
+    <g id="zoom-group">
+      <g id="links-layer"></g>
+      <g id="nodes-layer"></g>
+    </g>
+  </svg>
+</div>
+
+<!-- Context Menu -->
+<div id="ctx-menu">
+  <div class="ctx-item" onclick="ctxAddChild()">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="5.5" stroke="currentColor" stroke-width="1.4"/><path d="M7 4.5v5M4.5 7h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    Add Child
+  </div>
+  <div class="ctx-item" onclick="ctxAddSibling()">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7h10M9 4l3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Add Sibling
+  </div>
+  <div class="ctx-item" onclick="ctxRename()">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M9.5 2.5l2 2-7 7-2.5.5.5-2.5 7-7z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+    Rename
+  </div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" onclick="ctxCollapse()">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 5l4 4 4-4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Toggle Collapse
+  </div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item danger" onclick="ctxDelete()">
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 4h10M5 4V2h4v2M11 4l-.8 8H3.8L3 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Delete Node
+  </div>
+</div>
+
+<!-- Inline Edit -->
+<div id="inline-edit"><input type="text" id="inline-input"></div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+// ══════════════════════════════════════════════
+//  DATA MODEL
+// ══════════════════════════════════════════════
+const COLORS = ['#7c6af7','#f76a8a','#6af7c8','#f7c36a','#6ab4f7','#f76af0','#a8f76a'];
+
+let nodeCounter = 1;
+
+function makeNode(label, x, y, colorIdx) {
+  return {
+    id: 'n' + (nodeCounter++),
+    label: label || 'New Node',
+    note: '',
+    colorIdx: colorIdx ?? 0,
+    x: x ?? 0,
+    y: y ?? 0,
+    collapsed: false,
+    children: []
+  };
+}
+
+let root = makeNode('Central Topic', window.innerWidth / 2, window.innerHeight / 2, 0);
+let selectedId = null;
+let ctxTargetId = null;
+
+// ── Undo / Redo ──
+const undoStack = [];
+const redoStack = [];
+
+function snapshot() {
+  undoStack.push(JSON.stringify(root));
+  if (undoStack.length > 50) undoStack.shift();
+  redoStack.length = 0;
+  updateUndoButtons();
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(JSON.stringify(root));
+  root = JSON.parse(undoStack.pop());
+  nodeCounter = getMaxId(root) + 1;
+  selectedId = null;
+  render();
+  updateUndoButtons();
+  toast('Undo');
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(JSON.stringify(root));
+  root = JSON.parse(redoStack.pop());
+  nodeCounter = getMaxId(root) + 1;
+  selectedId = null;
+  render();
+  updateUndoButtons();
+  toast('Redo');
+}
+
+function getMaxId(node) {
+  let n = parseInt(node.id.slice(1)) || 0;
+  for (const c of node.children) n = Math.max(n, getMaxId(c));
+  return n;
+}
+
+function updateUndoButtons() {
+  document.getElementById('btn-undo').classList.toggle('disabled', !undoStack.length);
+  document.getElementById('btn-redo').classList.toggle('disabled', !redoStack.length);
+}
+
+// ── Tree helpers ──
+function findNode(id, node = root) {
+  if (node.id === id) return node;
+  for (const c of node.children) {
+    const r = findNode(id, c);
+    if (r) return r;
+  }
+  return null;
+}
+
+function findParent(id, node = root, parent = null) {
+  if (node.id === id) return parent;
+  for (const c of node.children) {
+    const r = findParent(id, c, node);
+    if (r !== undefined) return r;
+  }
+  return undefined;
+}
+
+function removeNode(id, node = root) {
+  node.children = node.children.filter(c => c.id !== id);
+  node.children.forEach(c => removeNode(id, c));
+}
+
+function depthOf(id, node = root, d = 0) {
+  if (node.id === id) return d;
+  for (const c of node.children) {
+    const r = depthOf(id, c, d + 1);
+    if (r >= 0) return r;
+  }
+  return -1;
+}
+
+function maxDepth(node = root) {
+  if (!node.children.length) return 0;
+  return 1 + Math.max(...node.children.map(maxDepth));
+}
+
+function countNodes(node = root) {
+  return 1 + node.children.reduce((s, c) => s + countNodes(c), 0);
+}
+
+// ── Flatten (skip collapsed subtrees) ──
+function flatten(node, parentId, depth, nodes, links) {
+  nodes.push({ ...node, _depth: depth, _parentId: parentId });
+  if (node.collapsed) return;
+  for (const c of node.children) {
+    links.push({ source: node.id, target: c.id, color: COLORS[node.colorIdx] });
+    flatten(c, node.id, depth + 1, nodes, links);
+  }
+}
+
+// ══════════════════════════════════════════════
+//  D3 SETUP
+// ══════════════════════════════════════════════
+const svg = d3.select('#map');
+const zoomGroup = d3.select('#zoom-group');
+
+const zoomBehavior = d3.zoom()
+  .scaleExtent([0.1, 3])
+  .on('zoom', e => {
+    zoomGroup.attr('transform', e.transform);
+    currentTransform = e.transform;
+  });
+
+svg.call(zoomBehavior).on('dblclick.zoom', null);
+
+let currentTransform = d3.zoomIdentity;
+
+// Right-click on canvas → deselect
+svg.on('contextmenu', e => { e.preventDefault(); hideCtx(); });
+svg.on('click', e => {
+  if (e.target === svg.node() || e.target.id === 'map') {
+    selectNode(null);
+    hideCtx();
+  }
+});
+
+// ── Force Simulation ──
+let nodes_flat = [], links_flat = [];
+
+const simulation = d3.forceSimulation()
+  .force('link', d3.forceLink().id(d => d.id).distance(d => {
+    const depth = d.source._depth ?? 0;
+    return depth === 0 ? 160 : depth === 1 ? 130 : 110;
+  }).strength(0.7))
+  .force('charge', d3.forceManyBody().strength(-600))
+  .force('collision', d3.forceCollide().radius(60))
+  .force('center', d3.forceCenter(window.innerWidth / 2, window.innerHeight / 2).strength(0.04))
+  .alphaDecay(0.025)
+  .on('tick', ticked);
+
+// ══════════════════════════════════════════════
+//  RENDER
+// ══════════════════════════════════════════════
+function render() {
+  nodes_flat = [];
+  links_flat = [];
+  flatten(root, null, 0, nodes_flat, links_flat);
+
+  // Preserve existing positions
+  const posMap = {};
+  simulation.nodes().forEach(n => { posMap[n.id] = { x: n.x, y: n.y, vx: n.vx, vy: n.vy }; });
+  nodes_flat.forEach(n => {
+    if (posMap[n.id]) { n.x = posMap[n.id].x; n.y = posMap[n.id].y; }
+    else { 
+      const parent = nodes_flat.find(p => p.id === n._parentId);
+      if (parent) { n.x = parent.x + (Math.random() - 0.5) * 60; n.y = parent.y + (Math.random() - 0.5) * 60; }
+    }
+  });
+
+  simulation.nodes(nodes_flat);
+  simulation.force('link').links(links_flat);
+  simulation.alpha(0.4).restart();
+
+  renderLinks();
+  renderNodes();
+  updateStatusBar();
+  updatePanel();
+}
+
+function renderLinks() {
+  const sel = d3.select('#links-layer').selectAll('path.link')
+    .data(links_flat, d => d.source + '-' + d.target);
+
+  sel.exit().transition().duration(200).style('opacity', 0).remove();
+
+  sel.enter().append('path')
+    .attr('class', 'link')
+    .style('opacity', 0)
+    .style('stroke', d => d.color)
+    .transition().duration(300).style('opacity', 0.45);
+
+  d3.select('#links-layer').selectAll('path.link')
+    .style('stroke', d => d.color || COLORS[0]);
+}
+
+function renderNodes() {
+  const sel = d3.select('#nodes-layer').selectAll('g.node')
+    .data(nodes_flat, d => d.id);
+
+  sel.exit().transition().duration(200)
+    .attr('transform', d => `translate(${d.x},${d.y}) scale(0)`)
+    .remove();
+
+  const enter = sel.enter().append('g')
+    .attr('class', d => `node${d._depth === 0 ? ' root' : ''} depth-${Math.min(d._depth, 3)}`)
+    .attr('transform', d => `translate(${d.x ?? 0},${d.y ?? 0})`)
+    .style('opacity', 0)
+    .on('click', (e, d) => { e.stopPropagation(); selectNode(d.id); hideCtx(); })
+    .on('dblclick', (e, d) => { e.stopPropagation(); startInlineEdit(d.id, e); })
+    .on('contextmenu', (e, d) => { e.preventDefault(); e.stopPropagation(); showCtx(e, d.id); })
+    .call(d3.drag()
+      .on('start', (e, d) => {
+        if (!e.active) simulation.alphaTarget(0.2).restart();
+        d.fx = d.x; d.fy = d.y;
+      })
+      .on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; })
+      .on('end', (e, d) => {
+        if (!e.active) simulation.alphaTarget(0);
+        d.fx = e.x; d.fy = e.y; // pin after drag
+      })
+    );
+
+  // Background rect
+  enter.append('rect')
+    .attr('class', 'node-bg')
+    .style('fill', d => COLORS[d.colorIdx] + '22')
+    .style('stroke', d => COLORS[d.colorIdx]);
+
+  // Label
+  enter.append('text').attr('class', 'node-label');
+
+  // Collapse dot
+  enter.append('circle')
+    .attr('class', 'collapse-btn')
+    .attr('r', 7)
+    .style('fill', d => COLORS[d.colorIdx])
+    .style('stroke', 'var(--bg)')
+    .style('stroke-width', '2')
+    .on('click', (e, d) => { e.stopPropagation(); toggleCollapse(d.id); });
+
+  enter.transition().duration(300).style('opacity', 1);
+
+  // Update all
+  const all = d3.select('#nodes-layer').selectAll('g.node');
+
+  all.attr('class', d => {
+    let cls = `node depth-${Math.min(d._depth, 3)}`;
+    if (d._depth === 0) cls += ' root';
+    if (d.id === selectedId) cls += ' selected';
+    return cls;
+  });
+
+  all.select('.node-bg')
+    .style('fill', d => COLORS[d.colorIdx] + (d.id === selectedId ? '44' : '1e'))
+    .style('stroke', d => COLORS[d.colorIdx])
+    .attr('width', d => getLabelWidth(d))
+    .attr('height', d => getLabelHeight(d))
+    .attr('x', d => -getLabelWidth(d) / 2)
+    .attr('y', d => -getLabelHeight(d) / 2);
+
+  all.select('.node-label')
+    .text(d => d.collapsed && d.children.length ? `${d.label} (${d.children.length})` : d.label)
+    .style('font-size', d => d._depth === 0 ? '15px' : d._depth === 1 ? '13px' : '12px');
+
+  all.select('.collapse-btn')
+    .style('display', d => d.children.length ? 'block' : 'none')
+    .attr('cx', d => getLabelWidth(d) / 2 - 2)
+    .attr('cy', d => -getLabelHeight(d) / 2 + 2)
+    .style('fill', d => d.collapsed ? COLORS[d.colorIdx] : 'var(--surface)');
+}
+
+function getLabelWidth(d) {
+  const len = d.label.length;
+  const base = d._depth === 0 ? 18 : 14;
+  return Math.max(90, len * base * 0.55 + 32);
+}
+function getLabelHeight(d) {
+  return d._depth === 0 ? 48 : 38;
+}
+
+function ticked() {
+  d3.select('#links-layer').selectAll('path.link').attr('d', d => {
+    if (!d.source || !d.target) return '';
+    const sx = d.source.x, sy = d.source.y;
+    const tx = d.target.x, ty = d.target.y;
+    const mx = (sx + tx) / 2, my = (sy + ty) / 2;
+    const dx = tx - sx, dy = ty - sy;
+    const cx = mx - dy * 0.2, cy = my + dx * 0.2;
+    return `M${sx},${sy} Q${cx},${cy} ${tx},${ty}`;
+  });
+
+  d3.select('#nodes-layer').selectAll('g.node')
+    .attr('transform', d => `translate(${d.x},${d.y})`);
+}
+
+// ══════════════════════════════════════════════
+//  SELECTION
+// ══════════════════════════════════════════════
+function selectNode(id) {
+  selectedId = id;
+  renderNodes();
+  updateStatusBar();
+  updatePanel();
+
+  const panel = document.getElementById('side-panel');
+  const zc = document.getElementById('zoom-controls');
+  if (id) {
+    panel.classList.add('open');
+    zc.classList.add('panel-open');
+  } else {
+    panel.classList.remove('open');
+    zc.classList.remove('panel-open');
+  }
+}
+
+// ══════════════════════════════════════════════
+//  NODE OPERATIONS
+// ══════════════════════════════════════════════
+function addChildToSelected() {
+  const parentId = selectedId || root.id;
+  const parent = findNode(parentId);
+  if (!parent) return;
+  snapshot();
+  const depth = depthOf(parentId);
+  const colorIdx = depth === 0 ? (parent.children.length % COLORS.length) : parent.colorIdx;
+  const child = makeNode('New Node', parent.x + 80, parent.y + 80, colorIdx);
+  parent.children.push(child);
+  parent.collapsed = false;
+  render();
+  selectNode(child.id);
+  setTimeout(() => startInlineEditById(child.id), 200);
+}
+
+function addSiblingToSelected() {
+  if (!selectedId || selectedId === root.id) { addChildToSelected(); return; }
+  const parent = findParent(selectedId);
+  if (!parent) return;
+  snapshot();
+  const sel = findNode(selectedId);
+  const child = makeNode('New Node', sel.x + 20, sel.y + 60, sel.colorIdx);
+  parent.children.push(child);
+  render();
+  selectNode(child.id);
+  setTimeout(() => startInlineEditById(child.id), 200);
+}
+
+function deleteSelected() {
+  if (!selectedId || selectedId === root.id) { toast('Cannot delete root node'); return; }
+  snapshot();
+  removeNode(selectedId);
+  selectedId = null;
+  render();
+  selectNode(null);
+  toast('Node deleted');
+}
+
+function toggleCollapse(id) {
+  snapshot();
+  const node = findNode(id);
+  if (!node || !node.children.length) return;
+  node.collapsed = !node.collapsed;
+  render();
+}
+
+// ── Property updates ──
+function updateSelectedLabel(val) {
+  if (!selectedId) return;
+  const node = findNode(selectedId);
+  if (node) { node.label = val; renderNodes(); }
+}
+function updateSelectedNote(val) {
+  if (!selectedId) return;
+  const node = findNode(selectedId);
+  if (node) node.note = val;
+}
+function setSelectedColor(idx) {
+  if (!selectedId) return;
+  snapshot();
+  const node = findNode(selectedId);
+  if (!node) return;
+  node.colorIdx = idx;
+  // propagate to children if root of branch
+  function propagate(n, i) { n.colorIdx = i; n.children.forEach(c => propagate(c, i)); }
+  if (depthOf(selectedId) === 0) propagate(node, idx);
+  render();
+  buildColorSwatches();
+}
+
+// ══════════════════════════════════════════════
+//  INLINE EDIT
+// ══════════════════════════════════════════════
+function startInlineEditById(id) {
+  const nodeEl = d3.select('#nodes-layer').selectAll('g.node').filter(d => d.id === id);
+  if (nodeEl.empty()) return;
+  const d = nodeEl.datum();
+  const fakeEvent = { clientX: 0, clientY: 0 };
+  const [sx, sy] = [d.x, d.y];
+  const p = zoomGroup.node().getScreenCTM();
+  const px = sx * p.a + p.e;
+  const py = sy * p.d + p.f;
+  fakeEvent.clientX = px; fakeEvent.clientY = py;
+  startInlineEdit(id, { clientX: px, clientY: py });
+}
+
+function startInlineEdit(id, event) {
+  const node = findNode(id);
+  if (!node) return;
+  const el = document.getElementById('inline-edit');
+  const inp = document.getElementById('inline-input');
+  el.style.display = 'block';
+  el.style.left = (event.clientX - 70) + 'px';
+  el.style.top = (event.clientY - 18) + 'px';
+  inp.value = node.label;
+  inp.style.width = Math.max(140, node.label.length * 9 + 40) + 'px';
+  inp.focus(); inp.select();
+
+  function commit() {
+    const val = inp.value.trim();
+    if (val && val !== node.label) {
+      snapshot();
+      node.label = val;
+      renderNodes();
+    }
+    el.style.display = 'none';
+    inp.removeEventListener('blur', commit);
+    inp.removeEventListener('keydown', onKey);
+  }
+  function onKey(e) {
+    if (e.key === 'Enter') commit();
+    if (e.key === 'Escape') { el.style.display = 'none'; inp.removeEventListener('blur', commit); inp.removeEventListener('keydown', onKey); }
+  }
+  inp.addEventListener('blur', commit);
+  inp.addEventListener('keydown', onKey);
+}
+
+// ══════════════════════════════════════════════
+//  PANEL
+// ══════════════════════════════════════════════
+function updatePanel() {
+  if (!selectedId) return;
+  const node = findNode(selectedId);
+  if (!node) return;
+  document.getElementById('prop-label').value = node.label;
+  document.getElementById('prop-note').value = node.note || '';
+  buildColorSwatches();
+}
+
+function buildColorSwatches() {
+  const grid = document.getElementById('color-grid');
+  const node = selectedId ? findNode(selectedId) : null;
+  grid.innerHTML = '';
+  COLORS.forEach((c, i) => {
+    const sw = document.createElement('div');
+    sw.className = 'color-swatch' + (node && node.colorIdx === i ? ' active' : '');
+    sw.style.background = c;
+    sw.onclick = () => setSelectedColor(i);
+    grid.appendChild(sw);
+  });
+}
+
+// ══════════════════════════════════════════════
+//  CONTEXT MENU
+// ══════════════════════════════════════════════
+function showCtx(event, id) {
+  ctxTargetId = id;
+  selectNode(id);
+  const m = document.getElementById('ctx-menu');
+  m.style.display = 'block';
+  let x = event.clientX, y = event.clientY;
+  if (x + 180 > window.innerWidth) x -= 180;
+  if (y + 200 > window.innerHeight) y -= 200;
+  m.style.left = x + 'px';
+  m.style.top = y + 'px';
+}
+function hideCtx() { document.getElementById('ctx-menu').style.display = 'none'; }
+document.addEventListener('click', hideCtx);
+
+function ctxAddChild() { hideCtx(); addChildToSelected(); }
+function ctxAddSibling() { hideCtx(); addSiblingToSelected(); }
+function ctxDelete() { hideCtx(); deleteSelected(); }
+function ctxCollapse() { hideCtx(); if (ctxTargetId) toggleCollapse(ctxTargetId); }
+function ctxRename() {
+  hideCtx();
+  setTimeout(() => startInlineEditById(ctxTargetId), 50);
+}
+
+// ══════════════════════════════════════════════
+//  STATUS BAR
+// ══════════════════════════════════════════════
+function updateStatusBar() {
+  document.getElementById('stat-nodes').textContent = countNodes();
+  document.getElementById('stat-depth').textContent = maxDepth();
+  const sel = document.getElementById('stat-selected');
+  if (selectedId) {
+    const node = findNode(selectedId);
+    sel.textContent = node ? `"${node.label}" selected` : '';
+    sel.style.opacity = '1';
+  } else {
+    sel.textContent = 'Nothing selected';
+    sel.style.opacity = '0.5';
+  }
+}
+
+// ══════════════════════════════════════════════
+//  ZOOM
+// ══════════════════════════════════════════════
+function zoomIn() { svg.transition().duration(250).call(zoomBehavior.scaleBy, 1.3); }
+function zoomOut() { svg.transition().duration(250).call(zoomBehavior.scaleBy, 0.77); }
+function resetZoom() { svg.transition().duration(400).call(zoomBehavior.transform, d3.zoomIdentity); }
+
+function fitView() {
+  const ns = simulation.nodes();
+  if (!ns.length) return;
+  const xs = ns.map(n => n.x), ys = ns.map(n => n.y);
+  const x0 = Math.min(...xs) - 80, x1 = Math.max(...xs) + 80;
+  const y0 = Math.min(...ys) - 60, y1 = Math.max(...ys) + 60;
+  const W = window.innerWidth, H = window.innerHeight;
+  const scale = Math.min(W / (x1 - x0), H / (y1 - y0), 2) * 0.9;
+  const tx = W / 2 - scale * (x0 + x1) / 2;
+  const ty = H / 2 - scale * (y0 + y1) / 2;
+  svg.transition().duration(600).call(
+    zoomBehavior.transform,
+    d3.zoomIdentity.translate(tx, ty).scale(scale)
+  );
+}
+
+// ══════════════════════════════════════════════
+//  EXPORT
+// ══════════════════════════════════════════════
+function exportSVG() {
+  const svgEl = document.getElementById('map');
+  const serializer = new XMLSerializer();
+  let src = serializer.serializeToString(svgEl);
+  src = '<?xml version="1.0" standalone="no"?>\r\n' + src;
+  const blob = new Blob([src], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'mindmap.svg'; a.click();
+  URL.revokeObjectURL(url);
+  toast('SVG exported!');
+}
+
+function exportJSON() {
+  const json = JSON.stringify(root, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'mindmap.json'; a.click();
+  URL.revokeObjectURL(url);
+  toast('JSON exported!');
+}
+
+// ══════════════════════════════════════════════
+//  TOAST
+// ══════════════════════════════════════════════
+let _toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+// ══════════════════════════════════════════════
+//  KEYBOARD
+// ══════════════════════════════════════════════
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.shiftKey && e.key === 'z'))) { e.preventDefault(); redo(); }
+  if (e.key === 'Tab') { e.preventDefault(); addChildToSelected(); }
+  if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); addSiblingToSelected(); }
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (selectedId) { e.preventDefault(); deleteSelected(); } }
+  if (e.key === 'F2' && selectedId) startInlineEditById(selectedId);
+  if (e.key === 'Escape') { selectNode(null); hideCtx(); }
+});
+
+// ══════════════════════════════════════════════
+//  INIT with sample data
+// ══════════════════════════════════════════════
+function addSample() {
+  const cx = window.innerWidth / 2;
+  const cy = window.innerHeight / 2;
+  root.x = cx; root.y = cy;
+  root.label = 'Central Topic';
+
+  const branches = [
+    { label: 'Ideas', color: 1, angle: -50, children: ['Brainstorm', 'Concepts', 'Inspiration'] },
+    { label: 'Research', color: 2, angle: 30, children: ['Sources', 'Data', 'Analysis'] },
+    { label: 'Planning', color: 3, angle: 130, children: ['Timeline', 'Resources', 'Goals'] },
+    { label: 'Actions', color: 4, angle: 210, children: ['Tasks', 'Priorities', 'Milestones'] },
+  ];
+
+  branches.forEach(b => {
+    const rad = (b.angle * Math.PI) / 180;
+    const bx = cx + Math.cos(rad) * 180;
+    const by = cy + Math.sin(rad) * 180;
+    const branch = makeNode(b.label, bx, by, b.color);
+    root.children.push(branch);
+    b.children.forEach((cl, ci) => {
+      const cr = rad + ((ci - 1) * 0.35);
+      const child = makeNode(cl, bx + Math.cos(cr) * 130, by + Math.sin(cr) * 130, b.color);
+      branch.children.push(child);
+    });
+  });
+}
+
+addSample();
+render();
+updateUndoButtons();
+
+// Disable undo/redo initially (sample data isn't undoable)
+undoStack.length = 0;
+updateUndoButtons();
+</script>
+</body>
+</html>
